@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>帳票出力 | みなも会計デモ</title>
+  <style>
+    :root {
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans", sans-serif;
+      color: #172b39;
+      background: #f2f6f8;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-size: 16px; }
+    header { background: #143540; color: white; }
+    .brand, main { max-width: 900px; margin: auto; }
+    .brand { padding: 16px 24px; font-weight: 700; letter-spacing: .04em; }
+    main { padding: 32px 24px; }
+    h1 { font-size: 32px; margin: 0 0 18px; }
+    h2 { font-size: 23px; margin: 0 0 4px; }
+    form, section { background: white; border: 1px solid #d9e5ea; border-radius: 14px; padding: 24px; }
+    form, .report-header { display: flex; gap: 16px; flex-wrap: wrap; align-items: end; }
+    form > div { flex: 1 1 220px; }
+    label { display: block; font-weight: 700; margin-bottom: 7px; }
+    select, button, .download { min-height: 44px; font: inherit; border-radius: 8px; }
+    select { width: 100%; padding: 6px 9px; border: 1px solid #90a6b1; background: white; color: inherit; }
+    button, .download { font-weight: 700; cursor: pointer; padding: 8px 17px; }
+    button { color: white; background: #087464; border: 1px solid #087464; }
+    button:hover { background: #075d52; }
+    .download { display: inline-flex; align-items: center; color: #075d52; border: 1px solid #087464; text-decoration: none; }
+    .download:hover { background: #eaf7f2; }
+    :focus-visible { outline: 3px solid #2476be; outline-offset: 2px; }
+    #preview { margin-top: 18px; }
+    .report-header { justify-content: space-between; align-items: center; }
+    .period { margin: 0; color: #435c69; }
+    .table-wrap { overflow-x: auto; margin-top: 18px; }
+    table { border-collapse: collapse; width: 100%; min-width: 530px; }
+    th, td { padding: 9px 10px; text-align: left; border-bottom: 1px solid #dfe8ec; }
+    thead { background: #edf4f6; }
+    th:nth-child(4), td:nth-child(4) { text-align: right; font-variant-numeric: tabular-nums; }
+    @media (max-width: 520px) {
+      .brand, main { padding-left: 16px; padding-right: 16px; }
+      form, section { padding: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <header><div class="brand">みなも会計デモ</div></header>
+  <main>
+    <h1>帳票出力</h1>
+    <form id="report-form">
+      <div>
+        <label for="report-type">帳票の種類</label>
+        <select id="report-type" required>
+          <option value="">帳票を選択</option>
+          <option value="journal">仕訳帳</option>
+        </select>
+      </div>
+      <div>
+        <label for="report-week">対象週</label>
+        <select id="report-week" required>
+          <option value="">対象週を選択</option>
+          <option value="2026-11-30">2026年11月30日〜12月4日</option>
+          <option value="2026-12-07">2026年12月7日〜12月11日</option>
+          <option value="2026-12-14">2026年12月14日〜12月18日</option>
+        </select>
+      </div>
+      <button type="submit">表示</button>
+    </form>
+    <section id="preview" aria-labelledby="report-title" hidden>
+      <div class="report-header">
+        <div>
+          <h2 id="report-title">仕訳帳</h2>
+          <p class="period" id="period"></p>
+        </div>
+        <a class="download" id="export" download>CSVで出力</a>
+      </div>
+      <div class="table-wrap">
+        <table aria-label="仕訳帳プレビュー">
+          <thead><tr><th scope="col">日付</th><th scope="col">借方科目</th><th scope="col">貸方科目</th><th scope="col">金額（円）</th><th scope="col">摘要</th></tr></thead>
+          <tbody id="journal-rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <script>
+    const form = document.querySelector('#report-form');
+    const week = document.querySelector('#report-week');
+    const preview = document.querySelector('#preview');
+    const period = document.querySelector('#period');
+    const journalRows = document.querySelector('#journal-rows');
+    const exportLink = document.querySelector('#export');
+    const headings = Array.from(document.querySelectorAll('thead th'), (heading) => heading.textContent);
+    const number = new Intl.NumberFormat('ja-JP');
+    const journals = {
+      '2026-11-30': {
+        end: '2026-12-04',
+        rows: [
+          ['2026-11-30', '消耗品費', '現金', 3600, '事務用品'],
+          ['2026-12-02', '通信費', '普通預金', 8250, '通信料金'],
+          ['2026-12-04', '普通預金', '売掛金', 112000, '売掛金入金'],
+        ],
+      },
+      '2026-12-07': {
+        end: '2026-12-11',
+        rows: [
+          ['2026-12-07', '旅費交通費', '現金', 2400, '訪問交通費'],
+          ['2026-12-09', '売掛金', '売上高', 96000, '業務受託料'],
+          ['2026-12-11', '水道光熱費', '普通預金', 11800, '電気料金'],
+        ],
+      },
+      '2026-12-14': {
+        end: '2026-12-18',
+        rows: [
+          ['2026-12-14', '普通預金', '売掛金', 96000, '売掛金入金'],
+          ['2026-12-16', '支払手数料', '普通預金', 1100, '振込手数料'],
+          ['2026-12-18', '消耗品費', '未払金', 15400, '備品購入'],
+        ],
+      },
+    };
+
+    form.addEventListener('change', () => {
+      preview.hidden = true;
+    });
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const start = week.value;
+      const { end, rows } = journals[start];
+      journalRows.replaceChildren();
+      for (const entry of rows) {
+        const row = journalRows.insertRow();
+        for (const value of entry) {
+          row.insertCell().textContent = typeof value === 'number' ? number.format(value) : value;
+        }
+      }
+      period.textContent = `対象期間　${week.selectedOptions[0].textContent}`;
+      if (exportLink.hasAttribute('href')) URL.revokeObjectURL(exportLink.href);
+      const csv = [headings, ...rows].map((row) => row.map((value) => {
+        const field = String(value);
+        return /[",\r\n]/.test(field) ? `"${field.replaceAll('"', '""')}"` : field;
+      }).join(',')).join('\r\n');
+      exportLink.href = URL.createObjectURL(new Blob(['\uFEFF', csv, '\r\n'], { type: 'text/csv;charset=utf-8' }));
+      exportLink.download = `仕訳帳_${start}_${end}.csv`;
+      preview.hidden = false;
+    });
+  </script>
+</body>
+</html>
